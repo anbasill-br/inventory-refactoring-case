@@ -18,3 +18,9 @@ The cause is in `api/v1/transfers/update.php`: the unconditional source `UPDATE`
 ## Initial AI-proposed fix
 
 The first proposed change made the source decrement conditional on an existing balance with enough stock. It checks the affected-row count and rolls the whole transaction back with HTTP 409 before any destination credit when the condition fails. In MariaDB, the conditional `UPDATE` takes a row lock, so concurrent attempts cannot both debit the same units based on a stale pre-check. The four initial HTTP integration tests then passed, including a two-line transfer that would otherwise overdraw a source balance.
+
+## Independent adversarial review of the first fix
+
+A separate review pass used new HTTP integration tests rather than relying on the original four tests. It found a real gap in the initial AI solution: conditional subtraction assumes the transfer quantity is positive, but the existing creation endpoint accepts zero, negative and mismatched product/batch values. With the initial fix in place, submitting quantity **-5** returned HTTP **201** at creation and HTTP **200** on receipt; the source increased from **30 to 35** and the destination decreased from **0 to -5**. The test for a pre-existing negative transfer line also returned HTTP 200. The creation endpoint accepted a product with a batch belonging to a different product (HTTP 201), and accepted zero (HTTP 201). All four new review tests failed against the first fix.
+
+This is a demonstrated limitation of the first AI-proposed change, not a hypothetical warning: the successful baseline regression suite did not exercise malformed transfer lines or legacy invalid records. The review was performed as a separate adversarial test pass over the proposed patch; it was not an independent human audit.

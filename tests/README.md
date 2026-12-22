@@ -12,3 +12,9 @@ docker compose -p ims-refactor-qa -f tests/compose.yaml down -v
 ```
 
 `down -v` deletes the disposable fixture database; never use it on a project containing data you want to retain. The suite logs in as the upstream demo manager, exercises the actual HTTP endpoints with a session and CSRF token, and checks MariaDB balances and stock logs. It deliberately refuses to run without the explicit environment flag. The database helper invokes container `ims-refactor-qa-db-1` and resets a few balances, so do not reuse that container name for non-test data.
+
+The adversarial follow-up checks use the same fixture:
+
+```sh
+IMS_DISPOSABLE_TEST=1 python3 tests/transfer_review.py
+```

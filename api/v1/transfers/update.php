@@ -33,7 +33,7 @@ try {
         $stmtItems->execute([$trId]);
         $items = $stmtItems->fetchAll();
 
-        $stmtInvOut = $pdo->prepare("UPDATE inventory SET quantity = quantity - ? WHERE product_id=? AND batch_id=? AND location_id=?");
+        $stmtInvOut = $pdo->prepare("UPDATE inventory SET quantity = quantity - ? WHERE product_id=? AND batch_id=? AND location_id=? AND quantity >= ?");
         $stmtInvChk = $pdo->prepare("SELECT inventory_id FROM inventory WHERE product_id=? AND batch_id=? AND location_id=?");
         $stmtInvIn  = $pdo->prepare("INSERT INTO inventory(product_id, batch_id, location_id, quantity) VALUES(?,?,?,?)");
         $stmtInvUpd = $pdo->prepare("UPDATE inventory SET quantity = quantity + ? WHERE inventory_id=?");
@@ -41,7 +41,11 @@ try {
 
         foreach ($items as $it) {
             // Deduct from origin
-            $stmtInvOut->execute([$it['quantity'], $it['product_id'], $it['batch_id'], $tr['from_location_id']]);
+            $stmtInvOut->execute([$it['quantity'], $it['product_id'], $it['batch_id'], $tr['from_location_id'], $it['quantity']]);
+            if ($stmtInvOut->rowCount() !== 1) {
+                $pdo->rollBack();
+                json_response(['error'=>'Insufficient stock at the source location.'],409);
+            }
             // Add to dest
             $stmtInvChk->execute([$it['product_id'], $it['batch_id'], $tr['to_location_id']]);
             $invDestId = $stmtInvChk->fetchColumn();

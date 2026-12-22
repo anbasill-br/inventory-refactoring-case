@@ -14,3 +14,7 @@ A separate diagnostic request recorded the actual effects:
 - Transferring 5 units from a product/batch/location with no inventory row returned HTTP 200, left the source at **0**, credited **5** to the destination, and marked the transfer `Received`.
 
 The cause is in `api/v1/transfers/update.php`: the unconditional source `UPDATE` is not checked before the destination credit and stock logs are written. A missing source row changes zero rows but the code continues. The duplicate-line case similarly overdraws a single source balance. See `tests/README.md` for the isolated, destructive-to-fixture-only reproduction procedure.
+
+## Initial AI-proposed fix
+
+The first proposed change made the source decrement conditional on an existing balance with enough stock. It checks the affected-row count and rolls the whole transaction back with HTTP 409 before any destination credit when the condition fails. In MariaDB, the conditional `UPDATE` takes a row lock, so concurrent attempts cannot both debit the same units based on a stale pre-check. The four initial HTTP integration tests then passed, including a two-line transfer that would otherwise overdraw a source balance.

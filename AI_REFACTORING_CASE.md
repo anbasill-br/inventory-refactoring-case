@@ -1,0 +1,16 @@
+# AI refactoring case: inventory transfer integrity
+
+## Upstream and baseline
+
+This case uses [zixuanng/Lightweight-Inventory-Management-System](https://github.com/zixuanng/Lightweight-Inventory-Management-System), upstream commit `6162c29a17407af9af0a60756790edc0c608cca5`. The original MIT license and copyright notice are retained. The application is plain PHP with PDO and MariaDB/MySQL; it models products, batches, warehouse locations, per-batch stock, stock transfers, purchase orders and audit logs. Transfers are created as pending and move stock on receipt. The code guards writes with role checks and CSRF tokens.
+
+## Reproduced baseline failures
+
+The tests in `tests/transfer_regression.py` were run against the unmodified upstream application with the original seed data, in an isolated Docker environment using PHP 8.3 and MariaDB 11.4. On the baseline, **3 of 4 tests failed**: insufficient stock, absent source inventory, and duplicate transfer lines all returned HTTP 200 instead of rejecting receipt. A valid transfer and replay test passed.
+
+A separate diagnostic request recorded the actual effects:
+
+- Transferring 31 units from a source with 30 returned HTTP 200, set the source balance to **-1**, credited **31** at the destination, and marked the transfer `Received`.
+- Transferring 5 units from a product/batch/location with no inventory row returned HTTP 200, left the source at **0**, credited **5** to the destination, and marked the transfer `Received`.
+
+The cause is in `api/v1/transfers/update.php`: the unconditional source `UPDATE` is not checked before the destination credit and stock logs are written. A missing source row changes zero rows but the code continues. The duplicate-line case similarly overdraws a single source balance. See `tests/README.md` for the isolated, destructive-to-fixture-only reproduction procedure.

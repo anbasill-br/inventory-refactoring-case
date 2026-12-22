@@ -19,8 +19,36 @@ if (!$fromLocId || !$toLocId) json_response(['error'=>'From and To locations req
 if ($fromLocId === $toLocId) json_response(['error'=>'Locations must be different.'],400);
 if (empty($items) || !is_array($items)) json_response(['error'=>'Items required.'],400);
 
+// Reject malformed or non-positive line values before writing any records.
+$normalizedItems = [];
+foreach ($items as $item) {
+    if (!is_array($item)) json_response(['error'=>'Invalid transfer item.'],400);
+    $normalized = [];
+    foreach (['product_id', 'batch_id', 'quantity'] as $field) {
+        $value = $item[$field] ?? null;
+        if ((!is_int($value) && !is_string($value)) ||
+            ($number = filter_var($value, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1, 'max_range'=>2147483647]])) === false) {
+            json_response(['error'=>'Product, batch, and quantity must be positive whole numbers.'],400);
+        }
+        $normalized[$field] = $number;
+    }
+    $normalizedItems[] = $normalized;
+}
+$items = $normalizedItems;
+
 try {
     $pdo->beginTransaction();
+
+    // A batch must belong to the specified product; independent foreign keys do not enforce this.
+    $batchCheck = $pdo->prepare("SELECT product_id FROM product_batches WHERE batch_id=? FOR UPDATE");
+    foreach ($items as $item) {
+        $batchCheck->execute([$item['batch_id']]);
+        $batchProduct = $batchCheck->fetchColumn();
+        if ($batchProduct === false || (int)$batchProduct !== $item['product_id']) {
+            $pdo->rollBack();
+            json_response(['error'=>'Batch does not belong to the selected product.'],400);
+        }
+    }
 
     $code = 'TRF-' . date('Ymd') . '-' . str_pad(mt_rand(1,9999), 4, '0', STR_PAD_LEFT);
     $pdo->prepare("INSERT INTO stock_transfers(transfer_code, from_location_id, to_location_id, notes, initiated_by) VALUES(?,?,?,?,?)")
@@ -29,7 +57,7 @@ try {
 
     $stmtItem = $pdo->prepare("INSERT INTO stock_transfer_items(transfer_id, product_id, batch_id, quantity) VALUES(?,?,?,?)");
     foreach ($items as $item) {
-        $stmtItem->execute([$trId, (int)$item['product_id'], (int)$item['batch_id'], (int)$item['quantity']]);
+        $stmtItem->execute([$trId, $item['product_id'], $item['batch_id'], $item['quantity']]);
     }
 
     write_audit($pdo, 'CREATE', 'stock_transfers', $trId, ['transfer_code'=>$code, 'items'=>count($items)]);

@@ -29,7 +29,7 @@ try {
 
     if ($status === 'Received') {
         // Process stock movement
-        $stmtItems = $pdo->prepare("SELECT product_id, batch_id, quantity FROM stock_transfer_items WHERE transfer_id=?");
+        $stmtItems = $pdo->prepare("SELECT i.product_id, i.batch_id, i.quantity, b.product_id AS batch_product_id FROM stock_transfer_items i JOIN product_batches b ON b.batch_id=i.batch_id WHERE i.transfer_id=?");
         $stmtItems->execute([$trId]);
         $items = $stmtItems->fetchAll();
 
@@ -40,6 +40,11 @@ try {
         $stmtLog    = $pdo->prepare("INSERT INTO stock_logs(product_id, batch_id, location_id, user_id, transaction_type, quantity_change, reference_id) VALUES(?,?,?,?,?,?,?)");
 
         foreach ($items as $it) {
+            // Existing transfers may have been created before input validation was added.
+            if ((int)$it['quantity'] <= 0 || (int)$it['product_id'] !== (int)$it['batch_product_id']) {
+                $pdo->rollBack();
+                json_response(['error'=>'Transfer contains an invalid quantity or product/batch combination.'],409);
+            }
             // Deduct from origin
             $stmtInvOut->execute([$it['quantity'], $it['product_id'], $it['batch_id'], $tr['from_location_id'], $it['quantity']]);
             if ($stmtInvOut->rowCount() !== 1) {

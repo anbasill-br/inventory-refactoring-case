@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """HTTP integration tests. Run ONLY against the disposable Docker fixture in tests/README.md."""
-import http.cookiejar,json,os,shlex,subprocess,unittest,urllib.request,urllib.error
+import concurrent.futures,http.cookiejar,json,os,shlex,subprocess,threading,unittest,urllib.request,urllib.error
 if os.environ.get('IMS_DISPOSABLE_TEST')!='1':raise SystemExit('Refusing: set IMS_DISPOSABLE_TEST=1 only for an isolated fixture')
 BASE='http://127.0.0.1:18323'
 def sql(query):
@@ -33,6 +33,19 @@ class TransferTest(unittest.TestCase):
  def test_duplicate_lines_cannot_overdraw(self):
   code,res=self.create([self.item(20),self.item(20)]);self.assertEqual(code,201,res);tid=res['transfer_id'];code,res=self.receive(tid)
   self.assertEqual(code,409,res);self.assertEqual((qty(1,1,1),qty(1,1,2)),(30,0));self.assertEqual(sql(f"SELECT COUNT(*) FROM stock_logs WHERE reference_id='TRF-{tid}'"),'0')
+ def test_concurrent_receipts_do_not_overdraw(self):
+  first=self.create([self.item(20)])[1]['transfer_id'];second=self.create([self.item(20)])[1]['transfer_id'];barrier=threading.Barrier(2)
+  def worker(tid):
+   opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+   request=urllib.request.Request(BASE+'/api/v1/auth/login.php',json.dumps({'username':'manager','password':'manager123'}).encode(),headers={'Content-Type':'application/json'})
+   with opener.open(request,timeout=10) as r:token=json.load(r)['csrf_token']
+   barrier.wait(timeout=10)
+   request=urllib.request.Request(BASE+'/api/v1/transfers/update.php',json.dumps({'transfer_id':tid,'status':'Received'}).encode(),headers={'Content-Type':'application/json','X-CSRF-Token':token})
+   try:
+    with opener.open(request,timeout=10) as r:return r.status
+   except urllib.error.HTTPError as e:return e.code
+  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:statuses=list(pool.map(worker,[first,second]))
+  self.assertEqual(sorted(statuses),[200,409]);self.assertEqual((qty(1,1,1),qty(1,1,2)),(10,20))
  def test_valid_transfer_and_replay(self):
   code,res=self.create([self.item(5)]);self.assertEqual(code,201,res);tid=res['transfer_id'];code,res=self.receive(tid);self.assertEqual(code,200,res)
   self.assertEqual((qty(1,1,1),qty(1,1,2)),(25,5));self.assertEqual(sql(f"SELECT COUNT(*) FROM stock_logs WHERE reference_id='TRF-{tid}'"),'2');self.assertEqual(self.receive(tid)[0],400);self.assertEqual((qty(1,1,1),qty(1,1,2)),(25,5))

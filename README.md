@@ -174,7 +174,7 @@ Balances change only when a transfer is marked `Received`: the source is deducte
 
 - **Barcode/QR scanning is not connected to the application.** Barcode fields and text search work. `jsqr.js` and `quagga.min.js` are included in the repository but are not loaded by `index.php` or called by `app.js`.
 - **FEFO does not block expired stock.** It sorts by expiry date without excluding expired batches.
-- **Transfers do not validate sufficient source stock on receipt.** Check the source product/batch/location balance before completing a transfer; the current implementation can create negative balances.
+- **Transfer source balances are guarded on receipt.** Invalid or insufficient quantities return a conflict and the entire receipt is rolled back. Batch ownership and positive integer quantities are checked on creation and rechecked for legacy transfer lines. See [AI_REFACTORING_CASE.md](AI_REFACTORING_CASE.md) for scope and remaining limitations.
 - **Purchase order status rules are limited.** The status API accepts any defined status, and receiving does not verify the parent order's status. The normal interface guides the workflow, but the API does not fully enforce it.
 - **ADJUSTMENT is a deduction in the API**, not a set-to-count operation; the standard movement form exposes stock-in and stock-out.
 - **Turnover is API-only and approximate.** The analytics response includes a turnover calculation based on current inventory rows, not historical average stock; it is not displayed in the analytics screen.

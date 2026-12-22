@@ -18,3 +18,5 @@ The adversarial follow-up checks use the same fixture:
 ```sh
 IMS_DISPOSABLE_TEST=1 python3 tests/transfer_review.py
 ```
+
+The fixture enables four PHP development-server workers so that the concurrent-receipt regression uses separate authenticated HTTP sessions against MariaDB. The application binds to loopback on the host; it is not intended as an Internet-facing environment.

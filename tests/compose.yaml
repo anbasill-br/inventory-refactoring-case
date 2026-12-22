@@ -11,6 +11,8 @@ services:
       timeout: 5s
       retries: 30
   app:
+    environment:
+      PHP_CLI_SERVER_WORKERS: 4
     build:
       context: .
       dockerfile: Dockerfile

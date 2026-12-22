@@ -4,6 +4,12 @@
 
 This case uses [zixuanng/Lightweight-Inventory-Management-System](https://github.com/zixuanng/Lightweight-Inventory-Management-System), upstream commit `6162c29a17407af9af0a60756790edc0c608cca5`. The original MIT license and copyright notice are retained. The application is plain PHP with PDO and MariaDB/MySQL; it models products, batches, warehouse locations, per-batch stock, stock transfers, purchase orders and audit logs. Transfers are created as pending and move stock on receipt. The code guards writes with role checks and CSRF tokens.
 
+## Architecture and business flow
+
+`index.php` and the vanilla JavaScript frontend call versioned PHP endpoints under `api/v1/`. `config/db.php` opens the MySQL/MariaDB connection through PDO with prepared statements and exceptions; `config/auth.php` implements session-based role checks, CSRF verification and application audit logging. The repository has no Composer or PHP framework dependency. Its SQL schema uses InnoDB tables, including `products`, `product_batches`, warehouse `locations`, `inventory`, `stock_transfers`, transfer line items, `stock_logs` and `audit_logs`.
+
+The creation endpoint stores a pending transfer and its lines. The receipt endpoint locks the transfer, subtracts stock at the source, credits the destination, writes stock logs and marks the transfer received inside a database transaction. The inventory balance is uniquely keyed by product, batch and location, but product and batch use separate foreign keys; those keys alone do not establish that a batch belongs to the selected product. Transfers do not reserve stock before receipt.
+
 ## Reproduced baseline failures
 
 The tests in `tests/transfer_regression.py` were run against the unmodified upstream application with the original seed data, in an isolated Docker environment using PHP 8.3 and MariaDB 11.4. On the baseline, **3 of 4 tests failed**: insufficient stock, absent source inventory, and duplicate transfer lines all returned HTTP 200 instead of rejecting receipt. A valid transfer and replay test passed.
